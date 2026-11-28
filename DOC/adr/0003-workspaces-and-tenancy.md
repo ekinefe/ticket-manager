@@ -41,7 +41,7 @@ What the code looks like today (checked in `WEB/src/db/schema.ts` and `domains/a
 
 ### 4. Platform admin and support access (deferred until public sign-up)
 
-This is only needed once other people's data is stored (TM-86). Until then `SUPER_ADMIN` keeps implicit access, and GDPR/KVKK duties do not apply to a project holding only the owner's own data. The design below is the target and must be done **before** TM-86 opens registration.
+The app is already used by the owner's friends and acquaintances, so it stores other people's personal data (name, e-mail, ticket content) and KVKK/GDPR duties apply in principle, with low risk for a small invited circle. Until registration is open: `SUPER_ADMIN` keeps implicit access, but users are told so in a short privacy notice (who can see what, how to ask for deletion), and deletion/export requests are handled by hand. The full design below (audited support access, policy, self-service export/delete) is the target and must be done **before** TM-86 opens registration to strangers.
 
 - `/admin` Workspaces tab (TM-85) lists metadata only: member and project counts, size, last activity. No ticket titles or bodies.
 - Reading content requires a "support access" action: reason text, time-boxed grant (default 1 hour), one `access_audit` row on grant and one per content read. `access_audit` gets `workspace_id`.
