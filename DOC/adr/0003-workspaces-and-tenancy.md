@@ -1,6 +1,6 @@
 # ADR 0003: Workspaces (tenants), isolation and migration plan
 
-Status: proposed · Date: 2026-11-28 · Ticket: TM-61 (feeds TM-84, TM-85, TM-86, TM-87, TM-88)
+Status: accepted (owner decisions 2026-11-28) · Date: 2026-11-28 · Ticket: TM-61 (feeds TM-84, TM-85, TM-86, TM-87, TM-88)
 
 ## Context
 
@@ -29,7 +29,8 @@ What the code looks like today (checked in `WEB/src/db/schema.ts` and `domains/a
 
 - **Workspace role** (`OWNER`, `ADMIN`, `MEMBER`) controls workspace settings, members and project creation.
 - **Project role** (existing `ADMIN`/`MEMBER` + permissions) is unchanged and stays inside the workspace. A project member must also be a workspace member (enforced in `projects/invite.ts`).
-- `user.role = SUPER_ADMIN` becomes **platform staff only** and loses implicit read access to ticket content (see 4).
+- A user can belong to **several workspaces** from v1 (decided). The data model supports it from the start; the UI may ship single-workspace first.
+- `user.role = SUPER_ADMIN` keeps its implicit access **for now** (personal project, one operator). Restricting it is a precondition for public sign-up (see 4).
 
 ### 3. Identifiers
 
@@ -38,7 +39,9 @@ What the code looks like today (checked in `WEB/src/db/schema.ts` and `domains/a
 - Because SQLite cannot drop a column-level `UNIQUE`, this needs a table rebuild migration (create new, copy, swap) for `projects`, `tasks`, `sprints`. These run last (step 6) and are the riskiest; they get a backup and a dry run on a copy of production.
 - Public share links (`tasks.share_token`) stay globally unique random tokens; they resolve the workspace from the task, never from the request.
 
-### 4. Platform admin and support access
+### 4. Platform admin and support access (deferred until public sign-up)
+
+This is only needed once other people's data is stored (TM-86). Until then `SUPER_ADMIN` keeps implicit access, and GDPR/KVKK duties do not apply to a project holding only the owner's own data. The design below is the target and must be done **before** TM-86 opens registration.
 
 - `/admin` Workspaces tab (TM-85) lists metadata only: member and project counts, size, last activity. No ticket titles or bodies.
 - Reading content requires a "support access" action: reason text, time-boxed grant (default 1 hour), one `access_audit` row on grant and one per content read. `access_audit` gets `workspace_id`.
@@ -72,16 +75,18 @@ No change to ADR 0002: stay vanilla + JSDoc `@ts-check`. The only UI work tenanc
 | 1 | `workspaces`, `workspace_members` tables; create one default workspace; backfill members from existing project members | none |
 | 2 | Add nullable `projects.workspace_id`, backfill, then NOT NULL | none |
 | 3 | `ctx.workspaceId` populated; `visibleTo(ctx)` helper; move reads/writes of `projects`, `tasks`, `sprints` behind it, one domain per PR; add the boundary test | none for a single workspace |
-| 4 | Workspace roles and membership checks; drop `SUPER_ADMIN` implicit content access; add support-access grant + audit | SUPER_ADMIN must request access |
+| 4 | Workspace roles and membership checks | none for a single operator |
 | 5 | `workspace_settings`; move AI/language settings there | none |
 | 6 | Rebuild migrations: per-workspace uniqueness for `prefix`, `ticket_id`, `sprint_id` | none until a second workspace exists |
 | 7 | Cross-tenant test suite, workspace switcher, Workspaces admin tab (TM-84/TM-85) | new UI |
-| 8 | Public sign-up with e-mail verification, Turnstile, quotas (TM-86) | opens registration |
+| 8 | **Before sign-up:** drop `SUPER_ADMIN` implicit content access; support-access grant + audit; privacy policy, terms, data export/delete | SUPER_ADMIN must request access |
+| 9 | Public sign-up with e-mail verification, Turnstile, quotas (TM-86) | opens registration |
 
 Steps 1 to 3 are invisible to users and can ship as soon as they are reviewed. Step 6 is the only migration that cannot be undone by reverting the commit; take a D1 export first.
 
 ## Consequences
 
 - Good: one tenant column, one enforcement point, existing data keeps working throughout, and public sign-up (TM-86) arrives last, after isolation is tested.
-- Cost: joins through `projects` on child tables, a table-rebuild migration, and a stricter SUPER_ADMIN that makes support work slower on purpose.
-- Open: whether free-plan quotas live in code constants or `workspaces.plan` rows; whether a user can belong to several workspaces in v1 (this ADR allows it, the UI can ship single-workspace first); open-source licence (TM-86).
+- Cost: joins through `projects` on child tables, a table-rebuild migration, and (later, step 8) a stricter SUPER_ADMIN that makes support work slower on purpose.
+- Quotas: code constants for now; a paid plan is undecided. `workspaces.plan` stays a nullable column so it can be added without a migration of meaning.
+- Open: open-source licence (TM-86).
